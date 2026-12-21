@@ -1,0 +1,223 @@
+/* Винтаж Офис — UI kit нового вида (Linear). Источник значений: design/shell/UI-KIT.md. Тёмная тема по умолчанию, .light на корне — светлая. */
+.vo {
+  --shell: #09090a; --surface: #121213; --panel: #1a1a1b; --popover: #212122; --field: #1c1c1d;
+  --wash-nav: #1a1a1b; --wash-row: #161617; --hover: #232325; --active: #232325;
+  --t92: #ffffff; --t85: #e3e4e6; --t60: #959597; --t45: #959597; --dash: #626365;
+  --b06: #1a1b1d; --b08: #232325; --b13: #323336; --b18: #3c3d40;
+  --acc: #5e6ad2; --acc-h: #6b76d8; --acc-text: #fffeff; --focus: #5e6ad2;
+  --down: #eb5757; --warn: #f0bf00; --up: #26a644; --warn-soft: rgba(240, 191, 0, .07); --down-soft: rgba(235, 87, 87, .1);
+  --seg-bg: #1c1c1d; --seg-on: #29292b;
+  --scrim: rgba(0, 0, 0, .7);
+  --shadow: 0 4px 40px rgba(0,0,0,.1), 0 3px 20px rgba(0,0,0,.125), 0 3px 12px rgba(0,0,0,.125), 0 2px 8px rgba(0,0,0,.125), 0 1px 1px rgba(0,0,0,.125);
+  --tg-gray: #a1a1aa; --tg-gray-bg: rgba(161,161,170,.14); --tg-green: #4ade80; --tg-green-bg: rgba(74,222,128,.14);
+  --tg-blue: #818cf8; --tg-blue-bg: rgba(129,140,248,.14); --tg-purple: #c084fc; --tg-purple-bg: rgba(192,132,252,.14);
+  --tg-red: #f87171; --tg-red-bg: rgba(248,113,113,.14); --tg-yellow: #fbbf24; --tg-yellow-bg: rgba(251,191,36,.14);
+  --tg-orange: #fb923c; --tg-orange-bg: rgba(251,146,60,.14); --tg-teal: #38bdf8; --tg-teal-bg: rgba(56,189,248,.14);
+  --r-tile: 4px; --r: 6px; --r-card: 10px; --pill: 999px;
+  box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; min-height: 900px;
+  background: var(--shell); color: var(--t85);
+  font-family: "Onest", Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.5; font-weight: 450; letter-spacing: -0.1px;
+  -webkit-font-smoothing: antialiased; font-feature-settings: "calt";
+}
+.vo.light {
+  --shell: #f4f4f5; --surface: #fcfcfc; --panel: #f4f4f5; --popover: #ffffff; --field: #ffffff;
+  --wash-nav: #ededef; --wash-row: #f6f6f7; --hover: #ececee; --active: #e2e2e5;
+  --t92: #1b1b1d; --t85: #28282b; --t60: #616167; --t45: #6b6b71; --dash: #8e8e94;
+  --b06: #ececee; --b08: #e3e3e6; --b13: #d4d4d8; --b18: #c4c4c8;
+  --down: #a84534; --warn: #815e1e; --up: #39704d; --seg-bg: #ececee; --seg-on: #ffffff; --scrim: rgba(0,0,0,.45);
+  --shadow: 0 16px 48px rgba(0,0,0,.18);
+  --tg-gray: rgba(0,0,0,.7); --tg-gray-bg: rgba(0,0,0,.07); --tg-green: #2f6b46; --tg-green-bg: rgba(62,122,84,.14);
+  --tg-blue: #2f5f8a; --tg-blue-bg: rgba(63,113,160,.14); --tg-purple: #6a3fa0; --tg-purple-bg: rgba(122,82,168,.14);
+  --tg-red: #a3402f; --tg-red-bg: rgba(192,80,63,.14); --tg-yellow: #7c5a12; --tg-yellow-bg: rgba(160,120,30,.16);
+  --tg-orange: #9a4f1a; --tg-orange-bg: rgba(200,110,50,.16); --tg-teal: #1f6b6b; --tg-teal-bg: rgba(40,130,130,.14);
+}
+.vo *, .vo *::before, .vo *::after { box-sizing: border-box; }
+.vo h1, .vo h2, .vo h3, .vo p { margin: 0; }
+.vo button, .vo input, .vo textarea, .vo select { font: inherit; color: inherit; letter-spacing: inherit; }
+.vo button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; border-radius: var(--r); }
+.vo a { color: inherit; text-decoration: none; border-radius: var(--r); }
+.vo svg.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.vo svg.ic.s12 { width: 12px; height: 12px; }
+.vo .num { font-feature-settings: "calt", "tnum"; font-variant-numeric: tabular-nums; }
+.vo .grow { flex: 1 1 0; min-width: 0; }
+.vo .muted { color: var(--t60); }
+.vo .dim { color: var(--dash); }
+.vo .bad { color: var(--down); }
+.vo .good { color: var(--up); }
+.vo .warnc { color: var(--warn); }
+.vo .strong { color: var(--t92); font-weight: 500; }
+.vo .s12 { font-size: 12px; line-height: 18px; }
+.vo .s15 { font-size: 15px; line-height: 1.45; }
+
+/* ── Каркас: сайдбар на фоне окна, справа панель ── */
+.vo .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; margin: 8px 8px 8px 0; background: var(--surface); border: 1px solid var(--b06); border-radius: var(--r-card); overflow: hidden; }
+.vo.full .main { margin-left: 8px; }
+.vo .split { display: flex; flex-wrap: wrap; flex: 1; min-height: 0; }
+.vo .split > .main { margin-right: 0; }
+.vo .dock { flex: 0 0 424px; display: flex; flex-direction: column; margin: 8px; background: var(--surface); border: 1px solid var(--b06); border-radius: var(--r-card); overflow: hidden; }
+.vo .dock-h { display: flex; align-items: center; gap: 8px; min-height: 45px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--b06); }
+.vo .dock-h b { font-weight: 600; color: var(--t92); }
+.vo .dock-b { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.vo .dock-f { padding: 12px 16px 16px; border-top: 1px solid var(--b06); display: flex; flex-direction: column; gap: 8px; }
+
+/* ── Сайдбар ── */
+.vo .sb { flex: 0 0 244px; display: flex; flex-direction: column; gap: 4px; padding: 8px; position: relative; }
+.vo .sb-top { display: flex; align-items: center; gap: 2px; min-height: 28px; }
+.vo .me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; font-weight: 600; color: var(--t92); }
+.vo .me:hover { background: var(--wash-nav); }
+.vo .photo { width: 20px; height: 20px; flex: none; border-radius: var(--r-tile); background: linear-gradient(160deg, #c98b5e, #6d4a8f); }
+.vo .photo.lg { width: 40px; height: 40px; border-radius: var(--r); }
+.vo .nav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.vo .item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 4px 8px; border-radius: var(--r); color: var(--t60); }
+.vo .item > svg { color: var(--t45); }
+.vo .item:hover { background: var(--wash-nav); color: var(--t92); }
+.vo .item.cur { background: var(--active); color: var(--t92); }
+.vo .item .lbl, .vo .gh .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vo .item .lbl { flex: 1; }
+.vo .cnt { font-size: 12px; line-height: 18px; color: var(--t60); font-feature-settings: "tnum"; }
+.vo .cnt.bad { font-weight: 600; color: var(--down); }
+.vo .gh { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 4px 8px; border-radius: var(--r); color: var(--t60); }
+.vo .gh > svg.ic { color: var(--t45); }
+.vo .gh:hover { background: var(--wash-nav); color: var(--t92); }
+.vo .gh.cap { font-size: 12px; gap: 4px; color: var(--t45); }
+.vo .car { width: 8px; height: 8px; flex: none; fill: var(--t45); stroke: var(--t45); stroke-width: .6; stroke-linejoin: round; margin-left: -4px; }
+.vo .gh.cap .car { margin-left: 0; }
+.vo .sub { display: flex; flex-direction: column; gap: 2px; padding-left: 24px; }
+.vo .sub.flat { padding-left: 0; }
+.vo .sub > .caps { padding: 8px 8px 4px; font-size: 12px; line-height: 18px; color: var(--t60); }
+.vo .gap16 { height: 14px; flex: none; }
+.vo .sb-foot { display: flex; align-items: center; gap: 2px; padding-top: 4px; }
+.vo .sb-foot .ib:first-child { width: auto; padding: 0 8px; gap: 4px; }
+
+/* ── Кнопки ── */
+.vo .ib { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: var(--r); color: var(--t60); }
+.vo .ib:hover { background: var(--hover); color: var(--t85); }
+.vo .ib.on { background: var(--active); color: var(--t92); }
+.vo .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: 28px; padding: 0 12px; border-radius: var(--pill); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.vo .btn.sm { padding: 0 8px; }
+.vo .btn.pri { background: var(--acc); color: var(--acc-text); }
+.vo .btn.pri:hover { background: var(--acc-h); }
+.vo .btn.sec { background: var(--field); border: 1px solid var(--b08); color: var(--t85); }
+.vo .btn.sec > svg { color: var(--t60); }
+.vo .btn.sec:hover { background: var(--hover); }
+.vo .btn.danger { background: var(--down-soft); border: 1px solid var(--down); color: var(--down); }
+.vo .btn:disabled, .vo .btn.off { opacity: .55; cursor: default; }
+.vo .txt { padding: 4px 8px; font-weight: 500; color: var(--t60); border-radius: var(--r); }
+.vo .txt:hover { background: var(--hover); color: var(--t85); }
+
+/* ── Поля ── */
+.vo .field { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 12px; border: 1px solid var(--b08); border-radius: var(--r); background: var(--field); color: var(--t85); }
+.vo .field > svg { color: var(--t60); }
+.vo .field input, .vo .field select { flex: 1; min-width: 0; border: 0; background: none; outline: none; padding: 0; }
+.vo .field input::placeholder { color: var(--t60); }
+.vo .field.focus { border-color: var(--focus); }
+.vo .field.err { border-color: var(--down); }
+.vo .field.area { align-items: stretch; padding: 8px 12px; min-height: 80px; }
+.vo .field textarea { flex: 1; border: 0; background: none; outline: none; resize: none; padding: 0; }
+.vo .fld { display: flex; flex-direction: column; gap: 8px; }
+.vo .fld > .lab { font-size: 12px; line-height: 18px; color: var(--t60); }
+.vo .search { width: 256px; min-width: 132px; flex: 0 1 256px; }
+
+/* ── Вкладки (сегмент) ── */
+.vo .seg { display: inline-flex; flex: none; gap: 1px; padding: 2px; border-radius: var(--pill); background: var(--seg-bg); max-width: 100%; overflow-x: auto; }
+.vo .seg button { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border-radius: var(--pill); color: var(--t60); white-space: nowrap; }
+.vo .seg button:hover { color: var(--t85); }
+.vo .seg button.on { background: var(--seg-on); color: var(--t92); }
+.vo .seg .cnt { color: var(--t60); }
+.vo .seg button.on .cnt { color: var(--t92); }
+
+/* ── Теги, тумблер, черта ── */
+.vo .tag { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 8px; border-radius: var(--r); font-size: 12px; line-height: 18px; font-weight: 400; white-space: nowrap; }
+.vo .tag.sm { padding: 0 4px; line-height: 16px; }
+.vo .tag.gray { color: var(--tg-gray); background: var(--tg-gray-bg); } .vo .tag.green { color: var(--tg-green); background: var(--tg-green-bg); }
+.vo .tag.blue { color: var(--tg-blue); background: var(--tg-blue-bg); } .vo .tag.purple { color: var(--tg-purple); background: var(--tg-purple-bg); }
+.vo .tag.red { color: var(--tg-red); background: var(--tg-red-bg); } .vo .tag.yellow { color: var(--tg-yellow); background: var(--tg-yellow-bg); }
+.vo .tag.orange { color: var(--tg-orange); background: var(--tg-orange-bg); } .vo .tag.teal { color: var(--tg-teal); background: var(--tg-teal-bg); }
+.vo .sw { position: relative; display: inline-flex; flex: none; width: 34px; height: 20px; border-radius: var(--pill); border: 1.5px solid var(--t45); background: var(--field); }
+.vo .sw::after { content: ""; position: absolute; top: 50%; left: 1px; width: 16px; height: 16px; margin-top: -8px; border-radius: var(--pill); background: var(--t45); }
+.vo .sw.on { border-color: transparent; background: var(--acc); }
+.vo .sw.on::after { left: 14.5px; background: #fff; }
+.vo .sw.mix::after { left: 8px; background: var(--t60); }
+.vo .sep { display: inline-block; flex: none; width: 1px; height: 12px; margin: 0 12px; background: var(--b18); vertical-align: middle; }
+.vo .chk { width: 16px; height: 16px; flex: none; border: 1.5px solid var(--t45); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; }
+.vo .chk.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.vo .bar-line { height: 4px; border-radius: var(--pill); background: var(--hover); overflow: hidden; }
+.vo .bar-line > span { display: block; height: 100%; background: var(--acc); border-radius: var(--pill); }
+
+/* ── Шапка экрана и строка под ней ── */
+.vo .head { display: flex; align-items: center; gap: 12px; min-height: 45px; padding: 8px 24px; border-bottom: 1px solid var(--b06); flex-wrap: wrap; }
+.vo .head h1 { font-size: 15px; line-height: 1.45; font-weight: 600; color: var(--t92); white-space: nowrap; }
+.vo .head h1 + .ib { margin-left: -8px; color: var(--t45); }
+.vo .crumb { display: flex; align-items: center; gap: 8px; color: var(--t60); }
+.vo .crumb a:hover { color: var(--t92); }
+.vo .bar { display: flex; align-items: center; gap: 8px 12px; padding: 8px 24px; flex-wrap: wrap; }
+.vo .sum { margin-left: auto; color: var(--t60); white-space: nowrap; }
+.vo .sum b { font-weight: 600; color: var(--t92); }
+.vo .body { flex: 1; min-height: 0; overflow: auto; }
+.vo .pad { padding: 24px; }
+.vo .cols { display: grid; gap: 24px; }
+
+/* ── Карточки и свойства ── */
+.vo .card { border: 1px solid var(--b08); border-radius: var(--r-card); background: var(--surface); }
+.vo .card-h { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--b06); }
+.vo .card-h b { font-weight: 600; color: var(--t92); }
+.vo .card-b { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.vo .prop { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 4px 16px; border-top: 1px solid var(--b06); }
+.vo .prop:first-child { border-top: 0; }
+.vo .prop > .k { flex: 0 0 160px; color: var(--t60); }
+.vo .prop > .v { flex: 1; min-width: 0; color: var(--t85); }
+.vo .kpi { display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 1px solid var(--b08); border-radius: var(--r-card); }
+.vo .kpi .k { font-size: 12px; line-height: 18px; color: var(--t60); }
+.vo .kpi .v { font-size: 22px; line-height: 1.2; font-weight: 600; color: var(--t92); font-feature-settings: "tnum"; }
+.vo .caps { font-size: 12px; line-height: 18px; color: var(--t60); }
+.vo .empty { padding: 32px 16px; text-align: center; font-size: 15px; color: var(--t60); }
+.vo .ph { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--b13); border-radius: var(--r-card); color: var(--t60); font-size: 12px; }
+
+/* ── Таблицы ── */
+.vo .tbox { overflow-x: auto; }
+.vo table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.vo th { height: 32px; padding: 0 8px; text-align: left; font-size: 12px; line-height: 18px; font-weight: 450; color: var(--t60); background: var(--surface); border-top: 1px solid var(--b06); border-bottom: 1px solid var(--b06); white-space: nowrap; }
+.vo td { height: 36px; padding: 4px 8px; border-bottom: 1px solid var(--b06); color: var(--t85); white-space: nowrap; }
+.vo :is(th, td):first-child { padding-left: 24px; }
+.vo :is(th, td):last-child { padding-right: 24px; }
+.vo td.r, .vo th.r { text-align: right; font-feature-settings: "tnum"; }
+.vo td.c, .vo th.c { text-align: center; }
+.vo td.dim { color: var(--dash); }
+.vo td.neg { color: var(--down); font-weight: 600; }
+.vo tr.grp > td { background: var(--panel); font-weight: 500; color: var(--t92); }
+.vo tr.tot > td { font-weight: 500; color: var(--t92); }
+.vo tr.warn > td { background: var(--warn-soft); }
+.vo tr.sel > td { background: var(--active); }
+.vo tbody tr:hover > td { background: var(--wash-row); }
+.vo td.gl { position: relative; padding-top: 16px; padding-bottom: 2px; vertical-align: bottom; line-height: 16px; }
+.vo td.gl .tag { position: absolute; top: 2px; right: 2px; padding: 0 4px; line-height: 16px; }
+.vo .vl { border-left: 1px solid var(--b06); }
+.vo .rowlist { display: flex; flex-direction: column; }
+.vo .row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 24px; border-bottom: 1px solid var(--b06); }
+.vo .row:hover { background: var(--wash-row); }
+.vo .row.cur { background: var(--active); }
+.vo .who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.vo .who b { font-weight: 500; color: var(--t85); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vo .who span { font-size: 12px; color: var(--t60); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vo .ava { width: 28px; height: 28px; flex: none; border-radius: var(--r); background: var(--hover); color: var(--t85); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; }
+
+/* ── Меню, окно, тост (в макете — открытое состояние) ── */
+.vo .pop { display: flex; flex-direction: column; width: 240px; padding: 4px; border: 1px solid var(--b13); border-radius: var(--r-card); background: var(--popover); box-shadow: var(--shadow); }
+.vo .pop.wide { width: 320px; }
+.vo .pop.abs { position: absolute; z-index: 5; }
+.vo .mi { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: var(--r); color: var(--t85); white-space: nowrap; }
+.vo .mi > svg { color: var(--t45); }
+.vo .mi:hover, .vo .mi.kb { background: var(--wash-nav); }
+.vo .mi .val { margin-left: auto; font-size: 12px; color: var(--t60); }
+.vo .mi.danger, .vo .mi.danger > svg { color: var(--down); }
+.vo .pop hr { width: 100%; height: 1px; margin: 4px 0; border: 0; background: var(--b06); }
+.vo .pop .caps { padding: 8px 8px 4px; }
+.vo .scrim { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--scrim); }
+.vo .sheet { display: flex; flex-direction: column; width: 100%; max-width: 560px; border: 1px solid var(--b13); border-radius: var(--r-card); background: var(--popover); box-shadow: var(--shadow); overflow: hidden; }
+.vo .sheet.small { max-width: 440px; }
+.vo .sheet-h { display: flex; align-items: center; gap: 8px; padding: 12px 8px 8px 16px; }
+.vo .sheet-h h2 { flex: 1; font-size: 15px; line-height: 1.45; font-weight: 600; color: var(--t92); }
+.vo .sheet-b { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 16px; }
+.vo .sheet-f { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--b06); }
+.vo .toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 16px; border: 1px solid var(--b13); border-radius: var(--r-card); background: var(--popover); box-shadow: var(--shadow); font-size: 15px; color: var(--t85); white-space: nowrap; z-index: 7; }
+.vo .rel { position: relative; }

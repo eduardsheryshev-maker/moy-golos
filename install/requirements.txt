@@ -1,0 +1,10 @@
+# Проверенные вместе версии
+torch==2.6.0
+torchaudio==2.6.0
+faster-qwen3-tts==0.5.4
+transformers==5.15.1
+faster-whisper==1.2.1
+fastapi==0.166.0
+uvicorn==0.56.0
+numpy==2.4.6
+soundfile==0.14.0

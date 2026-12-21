@@ -2,9 +2,11 @@
 import os
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
+import razgon  # noqa: E402
 from worker_io import channel, serve  # noqa: E402
 
 send = channel()
+razgon.ahead("stt")
 model = None
 
 
@@ -12,6 +14,8 @@ def explain(e) -> str:
     t = f"{type(e).__name__} {e}".lower()
     if isinstance(e, MemoryError) or "allocate memory" in t or "bad allocation" in t:
         return "memory"
+    if isinstance(e, ImportError):
+        return "no_python"
     if "localentrynotfound" in t or "offline" in t:
         return "no_model"
     return "fail"
@@ -33,4 +37,4 @@ def hear(m):
     return {"text": " ".join(s.text.strip() for s in segments)}
 
 
-serve({"load": load, "hear": hear}, send, explain)
+serve({"load": load, "hear": hear}, send, explain, lambda do: razgon.loaded() if do == "load" else razgon.remember("stt"))

@@ -1,5 +1,6 @@
 """Звук: чтение и запись WAV, обрезка тишины, склейка, оценка записи голоса."""
 import os
+import time
 import wave
 from pathlib import Path
 
@@ -40,7 +41,14 @@ def write(path, a: np.ndarray):
             w.setsampwidth(2)
             w.setframerate(SR)
             w.writeframes((np.clip(a, -1, 1) * 32767).astype("<i2").tobytes())
-        os.replace(tmp, path)
+        for k in range(6):  # файл может на мгновение держать плеер или антивирус
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if k == 5:
+                    raise
+                time.sleep(0.1 * (k + 1))
     finally:
         tmp.unlink(missing_ok=True)
 

@@ -29,6 +29,8 @@ def pick_folder(start: str = "") -> str:
         r = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Папка ролика")'], capture_output=True)
     else:
         r = subprocess.run([python(), "-c", PICK, start], capture_output=True, **config.NO_WINDOW)
+        if r.returncode:
+            raise OSError("окно выбора папки не открылось")
     out = r.stdout.decode("utf-8", "replace").strip()
     return str(Path(out)) if out else ""
 

@@ -1,4 +1,5 @@
 """Обращение к программе из чата: если она закрыта, запускаем её без окна."""
+import http.client
 import json
 import os
 import subprocess
@@ -30,12 +31,12 @@ def alive() -> str | None:
     try:
         with _open(url + "/api/health", timeout=3) as r:
             m = json.load(r)
-            return url if m.get("app") == "moy-golos" and Path(m["root"]) == config.ROOT else None
-    except (OSError, ValueError, KeyError):
+            return url if m.get("app") == "moy-golos" and Path(m["data"]) == DATA else None
+    except (OSError, ValueError, KeyError, http.client.HTTPException):
         return None
 
 
-def ensure(wait: float = 90) -> str:
+def ensure(wait: float = 240) -> str:
     url = alive()
     if url:
         return url
@@ -54,7 +55,7 @@ def ensure(wait: float = 90) -> str:
         url = alive()
         if url:
             return url
-        if p.poll() is not None:
+        if p.poll():  # ноль означает, что программу уже запускает кто-то другой: ждём её
             break
     raise Refused(f"Программа не запустилась. Причина записана в файле {DATA / 'logs' / 'start.log'}.")
 
@@ -91,6 +92,13 @@ def wait(pid: str, seconds: float) -> dict:
     end = time.time() + seconds
     while True:
         p = call(f"project/{pid}")
+        if not p["job"] and p["voiced"] and (not p["ready"] or p["fullLost"]):  # фразы есть, общего файла нет
+            try:
+                call(f"project/{pid}/assemble", {})
+                return call(f"project/{pid}")
+            except Refused as e:
+                p["error"] = {"title": "Фразы готовы, но общий файл не собрался", "what": str(e)}
+                return p
         if not p["job"] or time.time() >= end:
             return p
         time.sleep(min(1.0, max(0.05, end - time.time())))
@@ -100,7 +108,7 @@ def report(p: dict) -> str:
     j = p["job"]
     if j:
         what = {"wait": "Ждёт очереди", "load": "Загружается модель голоса"}.get(j["stage"], f"Озвучено {j['done']} из {j['total']}")
-        return f"Озвучка «{p['name']}» идёт. {what}, осталось около {j['left']} секунд. Проверь ещё раз инструментом status."
+        return f"Озвучка «{p['name']}» идёт. {what}{', осталось около ' + str(j['left']) + ' секунд' if j['left'] else ''}. Проверь ещё раз инструментом status."
     if p["error"]:
         return f"Озвучка «{p['name']}» остановилась. {p['error']['title']}. {p['error']['what']}"
     if not p["phrases"]:

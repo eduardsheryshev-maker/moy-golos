@@ -2,6 +2,7 @@
 import logging
 import logging.handlers
 import os
+import re
 import shutil
 import socket
 import sys
@@ -10,6 +11,9 @@ import time
 import uuid
 from pathlib import Path
 
+import razgon
+
+razgon.ahead("server")  # до тяжёлых библиотек
 import uvicorn
 from fastapi import FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -71,32 +75,28 @@ async def on_audio(_, e):
 
 # ── что видит окно ───────────────────────────────────────────────────────────
 def brief(p: dict) -> dict:
-    return {"id": p["id"], "name": p["name"], "folder": p["folder"], "updated": p["updated"], "source": p.get("source", ""),
-            "count": len(p["phrases"]), "ready": done(p), "seconds": p["full"]["seconds"] if done(p) else 0, "size": store.sizes(p)["all"],
+    return {"id": p["id"], "name": p["name"], "folder": p["folder"], "updated": p["updated"], "rev": p.get("rev", 0), "source": p.get("source", ""),
+            "count": len(p["phrases"]), "ready": store.done(p), "seconds": p["full"]["seconds"] if store.done(p) else 0, "size": store.sizes(p)["all"],
             "listen": sum(1 for ph in p["phrases"] if (v := store.current(ph)) and v["ok"] is False), "voice": p["voice"],
             "gap": p["gap"], "para": p["para"]}
 
 
-def done(p: dict) -> bool:
-    return bool(p.get("full") and p["phrases"] and not any(ph.get("todo") for ph in p["phrases"]))
-
-
 def full_view(p: dict) -> dict:
     job = engine.job_of(p["id"])
-    return {**{k: p[k] for k in ("id", "name", "folder", "voice", "gap", "para", "text", "full", "updated")}, "source": p.get("source", ""),
-            "ready": done(p), "sizes": store.sizes(p), "job": engine.view(job) if job else None, "error": engine.errors.get(p["id"]),
+    return {**{k: p[k] for k in ("id", "name", "folder", "voice", "gap", "para", "text", "full", "updated")}, "rev": p.get("rev", 0), "source": p.get("source", ""),
+            "ready": store.done(p), "voiced": store.voiced(p) and all(store.has_sound(p, ph) for ph in p["phrases"]), "sizes": store.sizes(p), "job": engine.view(job) if job else None, "error": engine.errors.get(p["id"]),
             "note": bool(p.get("note")), "fullLost": bool(p.get("full")) and not store.path_of(p, store.FULL).exists(),
             "phrases": [{"id": ph["id"], "text": ph["text"], "para": ph["para"], "cur": ph["cur"], "todo": bool(ph.get("todo")) or not store.has_sound(p, ph),
                          "versions": [{**v, "size": store.size(store.path_of(p, v["file"]))} for v in ph["versions"]]} for ph in p["phrases"]],
             "dropped": [{**v, "size": store.size(store.path_of(p, v["file"]))} for v in p.get("dropped", [])]}
 
 
-_brief = {"rev": -1, "data": None}
+_brief = {"rev": -1, "data": {}}
 
 
 @app.get("/api/health")
 def health():
-    return {"app": "moy-golos", "version": config.VERSION, "pid": os.getpid(), "root": str(config.ROOT)}
+    return {"app": "moy-golos", "version": config.VERSION, "pid": os.getpid(), "root": str(config.ROOT), "data": str(store.DATA)}
 
 
 @app.get("/api/state")
@@ -106,16 +106,16 @@ def state(rev: int = -1):
         return live
     if _brief["rev"] != store.rev:
         r = store.rev
-        s = store.settings()
         used: dict[str, int] = {}
         ps = store.projects()
         for p in ps:
             for x in {(store.current(ph) or {}).get("voice") for ph in p["phrases"]} - {None}:
                 used[x] = used.get(x, 0) + 1
-        _brief.update(rev=r, data={"settings": {k: v for k, v in s.items() if k != "chat_log"}, "projects": [brief(p) for p in ps],
+        _brief.update(rev=r, data={"projects": [brief(p) for p in ps],
                                    "voices": [{**v, "size": store.size(store.voice_file(v["id"])), "used": used.get(v["id"], 0)} for v in store.voices()],
                                    "projectsDir": str(store.projects_dir()), "total": storage_total()})
-    return {**live, "rev": _brief["rev"], **_brief["data"]}
+    s = store.settings()
+    return {**live, "rev": _brief["rev"], **_brief["data"], "settings": {k: v for k, v in s.items() if k not in ("chat_log", "root")}}
 
 
 @app.post("/api/warm")
@@ -139,11 +139,7 @@ def settings(m: dict):
         clean["main_voice"] = store.voice(m["main_voice"])["id"]
     if isinstance(m.get("draft"), dict):
         clean["draft"] = {k: str(m["draft"].get(k, ""))[:200_000] for k in ("text", "project", "voice", "done")}
-    quiet = set(clean) == {"draft"}
-    before = store.rev
-    store.set_settings(**clean)
-    if quiet:
-        store.rev = before  # черновик окно и так знает
+    store.set_settings(quiet=set(clean) == {"draft"}, **clean)
     return {}
 
 
@@ -167,7 +163,7 @@ def split(m: dict):
 @app.post("/api/speak")
 def speak(m: dict):
     """Озвучить текст. Проект находится по id, папке или названию, а если его нет — создаётся."""
-    chat = str(m.get("chat", "")).strip()[:80]
+    chat = str(m.get("chat") or "").strip()[:80]
     s = store.settings()
     if chat and not s["chats"]:
         raise Oops("Озвучка из чатов выключена", "Включите её в программе «Мой голос» на странице «Чаты».", 403)
@@ -177,11 +173,11 @@ def speak(m: dict):
     if len(parts) > 1000:
         raise Oops("Текст слишком длинный", "Разделите его на части до тысячи фраз.")
     with store.lock:
-        name, folder = str(m.get("name", "")).strip(), str(m.get("folder", "")).strip()
+        name, folder = str(m.get("name") or "").strip(), str(m.get("folder") or "").strip()
         if folder:
             folder = str(store.check_folder(folder))
         p = store.project(m["project"]) if m.get("project") else store.project_by(name, folder)
-        vid = pick_voice(str(m.get("voice", "")), p)
+        vid = pick_voice(str(m.get("voice") or ""), p)
         if p and engine.job_of(p["id"]):
             raise Oops("Этот проект уже озвучивается", "Дождитесь конца или остановите озвучку.", 409)
         if not p:
@@ -274,6 +270,11 @@ def drop_project(pid: str):
 @app.post("/api/project/{pid}/again")
 def again(pid: str):
     """Озвучить ещё раз всё целиком или только недоделанное."""
+    with store.lock:
+        free(pid)
+        p = store.project(pid)
+        p["voice"] = pick_voice("", p)
+        store.save(p)
     engine.add(pid)
     return {}
 
@@ -283,8 +284,11 @@ def assemble(pid: str):
     with store.lock:
         free(pid)
         p = store.project(pid)
+        store.layout(p)
         ok = store.assemble(p)
         store.save(p, touch=False)
+        if ok:
+            engine.errors.pop(pid, None)
     return {"ok": ok}
 
 
@@ -297,7 +301,7 @@ def phrase(p: dict, phid: str) -> dict:
 
 @app.post("/api/project/{pid}/phrase/{phid}/redo")
 def redo(pid: str, phid: str, m: dict):
-    chat = str(m.get("chat", "")).strip()[:80]
+    chat = str(m.get("chat") or "").strip()[:80]
     if chat and not store.settings()["chats"]:
         raise Oops("Озвучка из чатов выключена", "Включите её в программе «Мой голос» на странице «Чаты».", 403)
     with store.lock:
@@ -309,20 +313,43 @@ def redo(pid: str, phid: str, m: dict):
             raise Oops("Текста нет", "Напишите, что озвучить в этой фразе.")
         if len(text) > 2 * textkit.MAX_PHRASE:
             raise Oops("Фраза слишком длинная", "Разделите её на две в тексте проекта.")
-        p["voice"] = pick_voice(p["voice"] if p["voice"] in [v["id"] for v in store.voices()] else "", None)
+        p["voice"] = pick_voice("", p)
         if text != ph["text"]:
-            ph["text"] = text
-            p["text"] = whole_text(p)
+            p["text"] = new_text(p, ph, text)
+            ph["text"], ph["todo"] = text, True
         store.save(p)
     engine.add(pid, only=phid, chat=chat)
     return {}
 
 
-def whole_text(p: dict) -> str:
-    out = ""
-    for ph in p["phrases"]:
-        out += ph["text"] + ("\n\n" if ph["para"] else " ")
-    return out.strip()
+def new_text(p: dict, ph: dict, text: str) -> str:
+    """Текст проекта, где одна фраза заменена. Строки и пустые строки остаются на местах."""
+    at, span = 0, None
+    for x in p["phrases"]:
+        m = re.compile(r"\s+".join(map(re.escape, x["text"].split()))).search(p["text"], at)
+        if not m:
+            break
+        at = m.end()
+        if x is ph:
+            span = m.span()
+    if span:
+        a, b = p["text"][:span[0]], p["text"][span[1]:]
+        if not text:
+            b = b.lstrip(" \t")
+            if not a or a.endswith("\n"):  # фраза занимала всю строку: убираем и строку
+                b = b.removeprefix("\n")
+        out = re.sub(r"[ \t]+(?=\n)", "", re.sub(r"\n{3,}", "\n\n", a + text + b)).strip()
+        want = [[text if x is ph else x["text"], x["para"]] for x in p["phrases"]]
+        if not text:
+            i = p["phrases"].index(ph)
+            if i:
+                want[i - 1][1] = want[i - 1][1] or ph["para"]
+            want.pop(i)
+            want[-1][1] = False
+        if [[x["text"], x["para"]] for x in textkit.split(out)] == want:
+            return out
+    rest = [(text if x is ph else x["text"], x["para"]) for x in p["phrases"] if text or x is not ph]
+    return "".join(t + ("\n\n" if para else "\n") for t, para in rest).strip()
 
 
 @app.post("/api/project/{pid}/phrase/{phid}/version")
@@ -336,8 +363,8 @@ def version(pid: str, phid: str, m: dict):
             raise Oops("Этой версии уже нет", "", 404)
         ph["cur"], ph["todo"] = v["n"], False
         if v.get("text") and v["text"] != ph["text"]:
+            p["text"] = new_text(p, ph, v["text"])
             ph["text"] = v["text"]
-            p["text"] = whole_text(p)
         store.layout(p)
         store.assemble(p)
         store.save(p)
@@ -352,12 +379,12 @@ def drop_phrase(pid: str, phid: str):
         ph = phrase(p, phid)
         if len(p["phrases"]) == 1:
             raise Oops("Это единственная фраза", "Удалите проект целиком.")
+        p["text"] = new_text(p, ph, "")
         i = p["phrases"].index(ph)
         if ph["para"] and i:
             p["phrases"][i - 1]["para"] = True
         p["phrases"].pop(i)
         p["dropped"] = p.get("dropped", []) + ph["versions"]
-        p["text"] = whole_text(p)
         store.layout(p)
         store.assemble(p)
         store.save(p)
@@ -530,7 +557,8 @@ def heavy() -> dict:
     """Программу и модели обходим раз в неделю и в фоне: файлов много, диск может быть медленным."""
     f = store.DATA / "sizes.json"
     s = store.load_json(f, {})
-    if time.time() - s.get("at", 0) > 7 * 86400 and not _heavy["busy"]:
+    fast = sorted(str(p) for p in razgon.FAST.glob("*/*.json"))  # быстрая копия появилась или сменилась — считаем заново
+    if (time.time() - s.get("at", 0) > 7 * 86400 or s.get("fast") != fast) and not _heavy["busy"]:
         _heavy["busy"] = True
 
         def go():
@@ -540,7 +568,7 @@ def heavy() -> dict:
                 hub = Path(c["hf_home"]) / "hub"
                 m = tree_size(hub / f"models--{c['model'].replace('/', '--')}") if "/" in c["model"] and not Path(c["model"]).exists() else tree_size(c["model"])
                 w = tree_size(c["stt_model"]) if Path(c["stt_model"]).exists() else tree_size(hub / f"models--Systran--faster-whisper-{c['stt_model']}")
-                store.save_json(f, {"at": time.time(), "program": tree_size(*envs) + tree_size(config.ROOT / "app", WEB), "model": m, "stt": w})
+                store.save_json(f, {"at": time.time(), "fast": fast, "program": tree_size(*envs) + tree_size(config.ROOT / "app", WEB, razgon.FAST), "model": m, "stt": w})
             finally:
                 _heavy["busy"] = False
         threading.Thread(target=go, daemon=True).start()
@@ -567,14 +595,17 @@ def storage():
 
 @app.post("/api/clean-versions")
 def clean_versions(m: dict):
-    freed = 0
+    freed, busy = 0, []
     for p in [store.project(m["project"])] if m.get("project") else store.projects():
         with store.lock:
             if engine.job_of(p["id"]):
                 continue
             p = store.project(p["id"])
-            freed += store.sizes(p)["old"]
-            store.drop_old(p)
+            was = store.sizes(p)["old"]
+            busy += store.drop_old(p)
+            freed += was - store.sizes(p)["old"]
+    if busy:
+        raise Oops("Часть файлов занята другой программой", "Закройте их в плеере или монтажке и удалите ещё раз.", 409)
     return {"freed": freed}
 
 
@@ -600,6 +631,23 @@ def web(path: str):
 
 
 # ── запуск ───────────────────────────────────────────────────────────────────
+def only_one():
+    """Замок на папку данных. Держится, пока жив процесс, даже если его убили."""
+    f = open(store.DATA / "lock", "a+b")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except OSError:
+        f.close()
+        return None
+
+
 def main():
     global engine, port
     store.DATA.mkdir(parents=True, exist_ok=True)
@@ -609,6 +657,9 @@ def main():
     logging.basicConfig(level=logging.INFO, handlers=[h])
     if sys.stdout is None or sys.stderr is None:  # pythonw: печатать некуда
         sys.stdout = sys.stderr = open(os.devnull, "w")
+    lock = only_one()
+    if not lock:
+        return  # программа уже запущена, второй экземпляр затёр бы её данные
     first = int(os.environ.get("MOY_GOLOS_PORT", config.PORT))
     s = None
     for port in range(first, first + 20):
@@ -622,12 +673,19 @@ def main():
             s.close()
     else:
         raise SystemExit("нет свободного порта")
+    store.settle()
+    store.recover()
     engine = Engine()
     server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
 
     def quiet():
+        global last_call
+        seen = time.time()
         while not server.should_exit:
             time.sleep(5)
+            if time.time() - seen > 60:  # компьютер спал: даём окну время отозваться
+                last_call = time.time()
+            seen = time.time()
             if engine.jobs or engine.warming:
                 continue
             if time.time() - last_call > float(os.environ.get("MOY_GOLOS_QUIET", QUIET)):

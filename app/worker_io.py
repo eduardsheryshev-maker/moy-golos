@@ -17,7 +17,7 @@ def channel():
     return send
 
 
-def serve(handlers: dict, send, explain=lambda e: "fail"):
+def serve(handlers: dict, send, explain=lambda e: "fail", after=lambda do: None):
     for line in sys.stdin.buffer:
         try:
             m = json.loads(line)
@@ -25,6 +25,7 @@ def serve(handlers: dict, send, explain=lambda e: "fail"):
             continue
         try:
             send(id=m["id"], ok=True, **(handlers[m["do"]](m) or {}))
+            after(m["do"])
         except Exception as e:  # noqa: BLE001 — процесс живёт дальше, причину показывает программа
             import traceback
             traceback.print_exc()

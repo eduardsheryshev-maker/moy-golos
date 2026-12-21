@@ -8,9 +8,10 @@ import subprocess
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
-import audiokit
 import config
+import razgon
 import store
 import textkit
 from store import Oops
@@ -47,6 +48,7 @@ class Worker:
         self.lock = threading.Lock()
         self.state = "off"  # off, loading, ready
         self.used = time.time()
+        self.began = 0.0
         self.n = 0
 
     def start(self):
@@ -56,6 +58,7 @@ class Worker:
         logs = store.DATA / "logs"
         logs.mkdir(parents=True, exist_ok=True)
         self.state = "loading"
+        self.began = time.time()
         try:
             with open(logs / f"{self.name}.log", "w", encoding="utf-8") as err:
                 self.proc = subprocess.Popen([c[self.python], c[self.script]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -109,7 +112,10 @@ class Worker:
             if do == "load" or m["error"] in ("gpu_memory", "memory", "no_gpu"):
                 self.stop()  # после такого процесс начинаем с чистого листа
             raise oops(m["error"])
-        self.state = "ready"
+        if self.state != "ready":
+            self.state = "ready"
+            if self.name == "tts":  # запоминаем, чтобы в следующий раз сказать, сколько ждать
+                store.set_settings(load=round(time.time() - self.began))
         return m
 
     def stop(self):
@@ -133,6 +139,7 @@ class Engine:
         self.warming = False
         self.model_error = None
         self.wake = threading.Condition()
+        self.pool = ThreadPoolExecutor(1)
         self.tmp = store.DATA / "tmp"
         shutil.rmtree(self.tmp, ignore_errors=True)
         self.tmp.mkdir(parents=True, exist_ok=True)
@@ -179,16 +186,17 @@ class Engine:
             j = self.job_of(pid)
             if j:
                 j["stop"] = True
-                if j["stage"] == "wait":
+                if j["stage"] in ("wait", "load"):  # модель догрузится сама и пригодится потом
                     self.jobs.remove(j)
 
     def view(self, j: dict) -> dict:
         rate = store.settings()["rate"] or 0.35
         left = j["chars"] * rate - (time.time() - j["began"] if j["began"] else 0)
         if self.tts.state != "ready":
-            left += store.settings().get("load", 0)
+            wait = (store.settings()["load"] or 120) - (time.time() - self.tts.began if self.tts.state == "loading" else 0)
+            left = left + wait if wait > 5 else 0  # грузится дольше обычного: число только путало бы
         return {k: j[k] for k in ("id", "project", "only", "chat", "stage", "phrase", "attempt", "done", "total")} | {
-            "left": max(1, round(left)), "stopping": j["stop"]}
+            "left": max(0, round(left)), "stopping": j["stop"]}
 
     def state(self) -> dict:
         return {"model": "loading" if self.warming or self.tts.state == "loading" else self.tts.state, "modelError": self.model_error,
@@ -218,18 +226,23 @@ class Engine:
                 job["stage"] = "load"
             try:
                 self._run(job)
+                razgon.remember("server")
             except Oops as e:
-                self.errors[job["project"]] = {"title": e.title, "what": e.what}
+                self._fault(job, e)
             except Exception as e:  # noqa: BLE001 — очередь не должна умереть
                 log.exception("озвучка")
                 full = isinstance(e, OSError) and e.errno == 28
                 o = oops("disk_full") if full else Oops("Папка ролика недоступна", "Проверьте, что диск подключён, и озвучьте ещё раз.") if isinstance(e, OSError) else oops("fail")
-                self.errors[job["project"]] = {"title": o.title, "what": o.what}
+                self._fault(job, o)
             finally:
                 with self.wake:
                     if job in self.jobs:
                         self.jobs.remove(job)
                 store.rev += 1
+
+    def _fault(self, job, e: Oops):
+        if job in self.jobs:  # остановленную озвучку ошибкой не пугаем
+            self.errors[job["project"]] = {"title": e.title, "what": e.what}
 
     def _run(self, job):
         pid = job["project"]
@@ -240,68 +253,87 @@ class Engine:
         if todo:
             store.check_folder(p["folder"])
             if self.tts.state != "ready":
-                t = time.time()
                 self.tts.ask("load", 900)
-                store.set_settings(load=round(time.time() - t))
-        for x in todo:
-            if job["stop"]:
-                break
-            job["began"] = time.time()
-            made = self._phrase(job, store.project(pid), x)
-            if not made:
-                break
-            self._put(pid, x, made)
-            job["done"] += 1
-            job["chars"] -= len(texts[x])
-            spent = (time.time() - job["began"]) / max(10, len(texts[x]))
-            old = store.settings()["rate"]
-            store.set_settings(rate=round(old * 0.7 + spent * 0.3 if old else spent, 4))
+            if job not in self.jobs:
+                return
+        ahead = None  # следующая фраза, озвученная, пока проверялась предыдущая
+        try:
+            for x, after in zip(todo, todo[1:] + [None]):
+                if job["stop"]:
+                    break
+                job["began"] = time.time()
+                p = store.project(pid)
+                first, ahead, trouble = ahead or self._voice(job, p, x, 1), None, None
+                job["phrase"], job["attempt"], job["stage"] = first["no"], 1, "check"
+                checking = self.pool.submit(self._check, first)
+                if after and not job["stop"]:
+                    try:
+                        ahead = self._voice(None, p, after, 1)
+                    except Exception as e:  # noqa: BLE001 — сначала сохраним готовую фразу, потом скажем об ошибке
+                        trouble = e
+                checking.result()
+                self._put(pid, x, self._best(job, p, x, first))
+                job["done"] += 1
+                job["chars"] -= len(texts[x])
+                spent = (time.time() - job["began"]) / max(10, len(texts[x]))
+                old = store.settings()["rate"]
+                store.set_settings(quiet=True, rate=round(old * 0.7 + spent * 0.3 if old else spent, 4))
+                if trouble:
+                    raise trouble
+        finally:
+            if ahead:
+                ahead["tmp"].unlink(missing_ok=True)
         with store.lock:
             p = store.project(pid)
             store.layout(p)
             store.assemble(p)
             store.save(p)
 
-    def _phrase(self, job, p, phid) -> dict | None:
-        i, ph = next((i, ph) for i, ph in enumerate(p["phrases"], 1) if ph["id"] == phid)
-        v = store.voice(p["voice"])
-        c = config.load()
-        text, best = ph["text"], None
-        job["phrase"] = i
-        check = store.settings()["check"]
-        for k in range(1, TRIES + 1):
-            job["attempt"], job["stage"] = k, "voice"
-            out = self.tmp / f"{uuid.uuid4().hex}.wav"
-            ask = dict(text=text, ref=str(store.voice_file(v["id"])), ref_text=v["text"], mode=c["mode"], out=str(out),
-                       seed=random.randrange(1, 2 ** 31), max_seconds=round(len(text) / 7 + 4, 1), temperature=0.9 if k == 1 else 0.7)
-            try:
-                r = self.tts.ask("say", 300, **ask)
-            except Oops as e:
-                if getattr(e, "why", "") not in ("gpu_memory", "dead", "fail"):
-                    raise
-                r = self.tts.ask("say", 300, **{**ask, "seed": ask["seed"] + 1})  # один раз пробуем заново
-            made = {"tmp": out, "seconds": r["seconds"], "voice": v["id"], "text": text, "ok": None, "score": 0.0, "heard": [], "missing": []}
-            strange = r["cut"] or r["seconds"] > len(text) / 6 + 3 or r["seconds"] < len(text) / 40
-            if check:
-                job["stage"] = "check"
-                try:
-                    heard = self.stt.ask("hear", 120, file=str(out))["text"]
-                    made.update(textkit.compare(text, heard))
-                    self.no_check = ""
-                except Oops as e:
-                    log.warning("не сверилось: %s", e.title)
-                    self.no_check, check = e.title, False
-            if strange:
-                made["ok"], made["score"] = False, made["score"] - 0.5
-            good = made["ok"] or (made["ok"] is None and not strange)
-            if best is None or made["score"] > best["score"] or good:
-                if best:
-                    best["tmp"].unlink(missing_ok=True)
-                best = made
-            else:
-                out.unlink(missing_ok=True)
-            if good or job["stop"]:
+    def _voice(self, job, p, phid, attempt) -> dict:
+        """Одна попытка озвучить фразу. job=None — делаем впрок, показывать не нужно."""
+        no, ph = next((i, ph) for i, ph in enumerate(p["phrases"], 1) if ph["id"] == phid)
+        v, text = store.voice(p["voice"]), ph["text"]
+        if job:
+            job["phrase"], job["attempt"], job["stage"] = no, attempt, "voice"
+        out = self.tmp / f"{uuid.uuid4().hex}.wav"
+        ask = dict(text=text, ref=str(store.voice_file(v["id"])), ref_text=v["text"], mode=config.load()["mode"], out=str(out),
+                   seed=random.randrange(1, 2 ** 31), max_seconds=round(len(text) / 7 + 4, 1), temperature=0.9 if attempt == 1 else 0.7)
+        try:
+            r = self.tts.ask("say", 300, **ask)
+        except Oops as e:
+            if getattr(e, "why", "") not in ("gpu_memory", "dead", "fail"):
+                raise
+            r = self.tts.ask("say", 300, **{**ask, "seed": ask["seed"] + 1})  # один раз пробуем заново
+        strange = r["cut"] or r["seconds"] > len(text) / 6 + 3 or r["seconds"] < len(text) / 40
+        return {"no": no, "tmp": out, "seconds": r["seconds"], "voice": v["id"], "text": text, "strange": strange,
+                "ok": False if strange else None, "score": -0.5 if strange else 0.0, "heard": [], "missing": []}
+
+    def _check(self, made):
+        """Слушаем и сверяем с текстом. Не получилось послушать — фраза остаётся без оценки."""
+        if not store.settings()["check"]:
+            return
+        try:
+            heard = self.stt.ask("hear", 120, file=str(made["tmp"]))["text"]
+        except Oops as e:
+            log.warning("не сверилось: %s", e.title)
+            self.no_check = e.title
+            return
+        self.no_check = ""
+        made.update(textkit.compare(made["text"], heard))
+        if made["strange"]:
+            made["ok"], made["score"] = False, made["score"] - 0.5
+
+    def _best(self, job, p, phid, best) -> dict:
+        """Повторяем, пока не совпадёт, но не больше трёх попыток. Остаётся лучшая."""
+        for k in range(2, TRIES + 1):
+            if best["ok"] is not False or job["stop"]:
                 break
+            made = self._voice(job, p, phid, k)
+            job["stage"] = "check"
+            self._check(made)
+            if made["ok"] is not False or made["score"] > best["score"]:
+                made, best = best, made
+            made["tmp"].unlink(missing_ok=True)
         return best
 
     def _put(self, pid, phid, made):
@@ -313,11 +345,15 @@ class Engine:
                 tmp.unlink(missing_ok=True)
                 return
             n = max([v["n"] for v in ph["versions"]], default=0) + 1
-            rel = f"{store.PHRASES}/{uuid.uuid4().hex}.part"
+            rel = store.place(p, p["phrases"].index(ph))
+            if store.path_of(p, rel).exists():  # место занято прошлой версией: их разведёт раскладка
+                rel = f"{store.PHRASES}/{uuid.uuid4().hex}.part"
             dst = store.path_of(p, rel)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(tmp), str(dst))
             made["score"] = round(made["score"], 3)
+            del made["no"], made["strange"]
+            made["bytes"] = store.size(dst)
             ph["versions"].append({"n": n, "file": rel, "at": store.now(), **made})
             ph["cur"], ph["todo"] = n, False
             store.save(p)
@@ -327,6 +363,16 @@ class Engine:
 def voice_check(engine: Engine, draft: dict):
     """Что сказано в записи и один ли там голос."""
     try:
+        _voice_check(engine, draft)
+    except Exception:  # noqa: BLE001
+        log.exception("проверка записи")
+        draft["error"] = "Запись не удалось проверить"
+    finally:
+        draft["text_ready"] = draft["ready"] = True
+
+
+def _voice_check(engine, draft):
+    try:
         draft["text"] = engine.stt.ask("hear", 300, file=draft["file"], beam=5)["text"]
     except Oops as e:
         draft["text"], draft["error"] = "", e.title
@@ -335,4 +381,3 @@ def voice_check(engine: Engine, draft: dict):
         draft["alike"] = engine.tts.ask("speakers", 300, file=draft["file"])["alike"]
     except Oops:
         draft["alike"] = None
-    draft["ready"] = True

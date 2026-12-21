@@ -69,7 +69,7 @@ ${pick("Проект", p ? p.name : "Новый проект", "project", {}, ib
 export function progress(j) {
   const name = j.stage === "wait" ? "В очереди" : j.stage === "load" ? "Загружаю модель голоса" : j.only ? `Фраза ${j.phrase}` : `Фраза ${Math.min(j.done + 1, j.total)} из ${j.total}`;
   const part = j.total ? (j.done + (j.stage === "check" ? .7 : j.stage === "voice" ? .25 : 0)) / j.total * 100 : 0;
-  return `<div style="padding:16px 24px;display:flex;flex-direction:column;gap:12px"><div style="display:flex;align-items:center;gap:8px">${B(name)}${G}${j.stage === "wait" ? "" : `<span class="muted num">Осталось ${long(j.left > 60 ? Math.ceil(j.left / 30) * 30 : Math.ceil(j.left / 5) * 5)}</span>`}</div><div class="bar-line" role="progressbar" aria-valuenow="${Math.round(part)}" aria-valuemin="0" aria-valuemax="100" aria-label="Озвучка"><span style="width:${part}%"></span></div></div>`;
+  return `<div style="padding:16px 24px;display:flex;flex-direction:column;gap:12px"><div style="display:flex;align-items:center;gap:8px">${B(name)}${G}${j.stage === "wait" || !j.left ? "" : `<span class="muted num">Осталось ${long(j.left > 60 ? Math.ceil(j.left / 30) * 30 : Math.ceil(j.left / 5) * 5)}</span>`}</div><div class="bar-line" role="progressbar" aria-valuenow="${Math.round(part)}" aria-valuemin="0" aria-valuemax="100" aria-label="Озвучка"><span style="width:${part}%"></span></div></div>`;
 }
 export const cur = ph => ph.versions.find(v => v.n === ph.cur);
 export const mark = v => v.ok === null ? tag("Не сверено", "gray") : v.ok ? tag("Совпало", "green") : tag("Послушайте", "yellow");
@@ -112,10 +112,13 @@ async function choose(id) {
   if (jobOf(id)) await load();
   count(); draw();
 }
+const plain = f => f.trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+const same = (a, b) => plain(a) === plain(b);
 async function setFolder(folder) {
-  const p = target();
-  if (!p) { V.folder = folder; draw(); }
-  else if (folder && folder !== p.folder) await act(() => api("project/" + p.id, { folder }));
+  const p = target(), other = S.projects.find(x => x.id !== p?.id && same(x.folder, folder));
+  if (!p && other) return choose(other.id); // в этой папке уже есть проект: в него и озвучиваем
+  if (!p) V.folder = folder;
+  else if (folder && !same(folder, p.folder)) sheet({ title: "Перенести озвучку?", text: `Файлы проекта «${p.name}» переедут в папку ${folder}`, ok: "Перенести", go: async () => { await api("project/" + p.id, { folder }); await refresh(true); } });
   draw();
 }
 

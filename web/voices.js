@@ -77,7 +77,7 @@ async function take(blob) {
 async function watch(id) {
   while (id && N.d?.id === id && !N.d.ready) {
     await new Promise(r => setTimeout(r, 1000));
-    try { const d = await get("voice-draft/" + id); if (N.d?.id === id) N.d = d; } catch { return; }
+    try { const d = await get("voice-draft/" + id); if (N.d?.id === id) { N.d = d; if (d.ready && d.error) oops({ title: d.error, what: "Впишите сами, что сказано в записи." }); } } catch { return; }
     if (S.page === "voice-new") draw();
   }
 }

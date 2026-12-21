@@ -13,7 +13,7 @@ def clean(text: str) -> str:
     """То, что нельзя прочитать вслух: разметка, эмодзи, значки ударения."""
     text = text.replace("\u0301", "").replace("\u00ad", "").replace("\ufeff", "")
     text = re.sub(r"\[([^\]]+)\]\(\S+?\)", r"\1", text)  # ссылка markdown -> её подпись
-    text = re.sub(r"(?m)^\s*(?:#{1,6}|>|[-*+•])\s+", "", text)
+    text = re.sub(r"(?m)^[ \t]*(?:#{1,6}|>|[-*+•])\s+", "", text)
     text = re.sub(r"[*_`#~<>|\\{}\[\]]", "", text)
     text = "".join(c for c in text if not (0x1F000 <= ord(c) <= 0x1FAFF or 0x2600 <= ord(c) <= 0x27BF or ord(c) in (0xFE0F, 0x200D, 0x20E3)))
     return re.sub(r"[ \t\u00a0\u202f]+", " ", text).strip()

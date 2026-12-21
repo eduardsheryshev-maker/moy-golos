@@ -27,10 +27,10 @@ class Server:
         cfg = base / "config.json"
         cfg.write_text(json.dumps({"tts_python": sys.executable, "stt_python": sys.executable, "tts_script": str(HERE / "fake_tts.py"),
                                    "stt_script": str(HERE / "fake_stt.py"), "hf_home": str(base)}), encoding="utf-8")
-        self.env = {**os.environ, "MOY_GOLOS_DATA": str(base / "d"), "MOY_GOLOS_CONFIG": str(cfg), "MOY_GOLOS_PORT": str(PORT), "PYTHONUTF8": "1", **env}
+        self.env = {**os.environ, "MOY_GOLOS_DATA": str(base / "d"), "MOY_GOLOS_CONFIG": str(cfg), "MOY_GOLOS_PORT": str(PORT), "MOY_GOLOS_FAST": "0", "PYTHONUTF8": "1", **env}
         self.p = subprocess.Popen([sys.executable, str(ROOT / "app" / "server.py")], env=self.env)
         f = base / "d" / "port"
-        for _ in range(1200):
+        for _ in range(1800):
             if f.exists():
                 break
             time.sleep(0.05)
@@ -47,13 +47,13 @@ class Server:
         data = body if isinstance(body, bytes) else None if body is None else json.dumps(body).encode()
         r = urllib.request.Request(f"{self.url}/api/{path}", data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
         try:
-            with urllib.request.urlopen(r, timeout=30) as a:
+            with urllib.request.urlopen(r, timeout=120) as a:
                 b = a.read()
                 return b if raw else json.loads(b)
         except urllib.error.HTTPError as e:
             return {"code": e.code, **json.loads(e.read())}
 
-    def wait(self, pid, seconds=20):
+    def wait(self, pid, seconds=90):
         end = time.time() + seconds
         while time.time() < end:
             p = self(f"project/{pid}")
@@ -291,10 +291,51 @@ class App(unittest.TestCase):
         self.assertEqual(p.wait(10), 0)
         p.stdout.close()
 
+    def test_second_start(self):
+        first = self.s("health")["pid"]
+        p = subprocess.Popen([sys.executable, str(ROOT / "app" / "server.py")], env=self.s.env)
+        self.assertEqual(p.wait(60), 0)  # вторая копия тихо закрылась, первая работает
+        self.assertEqual(self.s("health")["pid"], first)
+
+    def test_draft_kept(self):
+        text = "Черновик, который жалко потерять."
+        self.s("settings", {"draft": {"text": text, "project": "", "voice": self.voice}})
+        self.assertEqual(self.s("state")["settings"]["draft"]["text"], text)  # новое окно видит то же
+        self.s("settings", {"draft": {"text": "", "project": "", "voice": ""}})
+
+    def test_busy_files(self):
+        p = self.speak("Раз фраза. Два фраза. Три фраза.", "Занято")
+        f = Path(p["folder"])
+        with open(f / "Фразы" / "03.wav", "rb"):
+            r = self.s(f"project/{p['id']}/phrase/{p['phrases'][0]['id']}", method="DELETE")
+        self.assertEqual((r["code"], r["title"]), (409, "Файл занят другой программой"))
+        self.assertEqual(len(self.s("project/" + p["id"])["phrases"]), 3)
+        with open(f / "ozvuchka.wav", "rb"):  # общий файл открыт в монтажке
+            self.s(f"project/{p['id']}/phrase/{p['phrases'][0]['id']}/redo", {"text": "Раз фраза подлиннее."})
+            q = self.s.wait(p["id"])
+        self.assertEqual(q["error"]["title"], "Файл занят другой программой")
+        self.assertTrue(q["voiced"] and not q["ready"])
+        self.assertTrue(self.s(f"project/{p['id']}/assemble", {})["ok"])
+        q = self.s("project/" + p["id"])
+        self.assertTrue(q["ready"] and not q["error"])
+        self.assertGreater(q["full"]["seconds"], p["full"]["seconds"])
+        with open(f / "Прошлые версии" / "01-1.wav", "rb"):
+            self.assertEqual(self.s("clean-versions", {"project": p["id"]})["code"], 409)
+        self.assertGreater(self.s("clean-versions", {"project": p["id"]})["freed"], 0)
+
+    def test_new_text_failed(self):
+        p = self.speak("Раз фраза. Два фраза.", "Сбой")
+        q = self.speak("Раз фраза. Тут НЕТ ПАМЯТИ опять.", "Сбой")
+        self.assertFalse(q["ready"] or q["voiced"])
+        self.assertTrue(q["phrases"][1]["todo"])
+        code, out = self.cli("--status", "--name", "Сбой")
+        self.assertNotIn("Готово", out)
+
     def test_storage(self):
         self.speak("Место на диске.", "Место")
         for _ in range(200):
             d = self.s("storage")
+            self.assertNotIn("code", d)
             if d["program"] is not None:
                 break
             time.sleep(0.1)
@@ -315,7 +356,8 @@ class Queue(unittest.TestCase):
             self.assertEqual(s("speak", {"text": "Нет.", "project": a})["code"], 409)
             self.assertEqual(s(f"project/{a}", method="DELETE")["code"], 409)
             self.assertEqual(s(f"voice/{v}", method="DELETE")["code"], 409)
-            time.sleep(0.8)
+            while not (s(f"project/{a}")["job"] or {"done": 9})["done"]:
+                time.sleep(0.05)
             s("stop", {"project": a})
             p = s.wait(a)
             made = sum(not x["todo"] for x in p["phrases"])

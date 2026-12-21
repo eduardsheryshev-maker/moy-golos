@@ -24,7 +24,8 @@ def load() -> dict:
 def worker_env(c: dict) -> dict:
     return {**os.environ, "HF_HOME": c["hf_home"], "HF_HUB_OFFLINE": "1", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1",
             "PYTHONPATH": str(ROOT / "app"), "MOY_GOLOS_MODEL": c["model"], "MOY_GOLOS_STT": c["stt_model"],
-            "TOKENIZERS_PARALLELISM": "false"}
+            "TOKENIZERS_PARALLELISM": "false", "OMP_NUM_THREADS": "4",
+            "CT2_PACKED_GEMM": "0"}  # иначе проверка речи держит лишние 2 ГБ памяти без выигрыша в скорости
 
 
 NO_WINDOW = {"creationflags": 0x08000000} if sys.platform == "win32" else {}

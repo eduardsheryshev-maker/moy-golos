@@ -6,6 +6,14 @@ from pathlib import Path
 import client
 
 
+def read(path: str) -> str:
+    b = Path(path).read_bytes()
+    try:
+        return b.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return b.decode("cp1251")  # так сохраняют Блокнот и старый PowerShell
+
+
 def main() -> int:
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8")
@@ -21,7 +29,7 @@ def main() -> int:
     o = a.parse_args()
     try:
         folder = str(Path(o.folder).absolute()) if o.folder else ""
-        text = Path(o.file).read_text(encoding="utf-8-sig") if o.file else "" if o.status or o.redo else sys.stdin.buffer.read().decode("utf-8")
+        text = read(o.file) if o.file else "" if o.status or o.redo else sys.stdin.buffer.read().decode("utf-8")
         if o.status or o.redo:
             pid = client.find(o.name, folder)["id"]
             if o.redo:
@@ -30,7 +38,7 @@ def main() -> int:
             pid = client.call("speak", {"text": text, "name": o.name, "folder": folder, "voice": o.voice, "chat": o.chat})["project"]
         p = client.wait(pid, 0 if o.status else o.wait)
         print(client.report(p))
-        return 0 if p["ready"] or p["job"] else 1
+        return 0 if p["job"] or (p["ready"] and not p["error"]) else 1
     except (client.Refused, OSError, UnicodeDecodeError) as e:
         print(e, file=sys.stderr)
         return 1

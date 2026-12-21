@@ -28,7 +28,14 @@ function side() {
 <div class="sb-foot">${ib(S.settings.theme === "light" ? "moon" : "sun", S.settings.theme === "light" ? "Тёмная тема" : "Светлая тема", "theme")}<span class="grow"></span>${ib("maximize", "Во весь экран", "full")}</div></nav>`;
 }
 
+let drawing = false, again = false;
 export function draw() {
+  if (drawing) { again = true; return; } // поле убрали со страницы, и его уход просит перерисовать её ещё раз
+  drawing = true;
+  try { paint(); } finally { drawing = false; }
+  if (again) { again = false; draw(); }
+}
+function paint() {
   if (!S.settings) return;
   const light = S.settings.theme === "light";
   document.body.classList.toggle("light", light);

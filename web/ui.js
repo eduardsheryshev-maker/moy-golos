@@ -78,7 +78,7 @@ export function menu(anchor, items, wide = false) {
   const w = layer.offsetWidth, h = layer.offsetHeight;
   layer.style.left = Math.max(8, Math.min(wide ? r.left : r.right - w, innerWidth - w - 8)) + "px";
   layer.style.top = (r.bottom + 4 + h > innerHeight - 8 && r.top - h - 4 > 8 ? r.top - h - 4 : Math.min(r.bottom + 4, innerHeight - h - 8)) + "px";
-  layer.addEventListener("click", e => { const b = e.target.closest(".mi"); if (b) { const x = items[b.dataset.i]; closeLayer(); x.go(); } });
+  layer.addEventListener("click", e => { const b = e.target.closest(".mi"); if (b) { const x = items[b.dataset.i]; closeLayer(); Promise.resolve(x.go()).catch(oops); } });
   (layer.querySelector(".mi.on") || layer.querySelector(".mi"))?.focus();
 }
 

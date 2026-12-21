@@ -33,27 +33,44 @@ _seen: set[Path] = set()
 rev = 0  # растёт при каждом изменении, по нему окно понимает, что пора обновиться
 
 
-def save_json(path: Path, value):
-    global rev
-    text = json.dumps(value, ensure_ascii=False, indent=1)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    for k in range(6):  # антивирус может на мгновение держать файл
+def swap(tmp: Path, path: Path):
+    for k in range(6):  # антивирус или плеер могут на мгновение держать файл
         try:
             os.replace(tmp, path)
-            break
+            return
         except PermissionError:
             if k == 5:
                 raise
             time.sleep(0.05 * (k + 1))
-    _mem[path] = text
-    rev += 1
+
+
+def save_json(path: Path, value, quiet=False):
+    """quiet — мелочь вроде черновика: окно о ней знает, а ждать медленный диск не стоит."""
+    global rev
+    text = json.dumps(value, ensure_ascii=False, indent=1)
+    with lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            if not quiet:
+                os.fsync(f.fileno())  # иначе при отключении света описание может остаться пустым
+        swap(tmp, path)
+        _mem[path] = text
+        rev += not quiet
 
 
 def load_json(path: Path, default):
-    if path in _mem:
-        return json.loads(_mem[path])
+    """Прочитанное один раз отдаём из памяти без замка: окно не ждёт, пока медленный диск допишет файл."""
+    text = _mem.get(path)
+    if text is not None:
+        return json.loads(text)
+    with lock:
+        return _load(path, default)
+
+
+def _load(path: Path, default):
     try:
         text = path.read_text(encoding="utf-8")
         value = json.loads(text)
@@ -82,19 +99,18 @@ def drop_json(path: Path):
 
 
 # ── настройки ────────────────────────────────────────────────────────────────
-DEFAULTS = {"theme": "dark", "gap": 0.3, "para": 0.8, "check": True, "chats": True, "main_voice": "", "projects_dir": "", "chat_log": [], "rate": 0.0, "load": 0,
+DEFAULTS = {"theme": "dark", "gap": 0.3, "para": 0.8, "check": True, "chats": True, "main_voice": "", "projects_dir": "", "chat_log": [], "root": "", "rate": 0.0, "load": 0,
             "draft": {"text": "", "project": "", "voice": ""}}
 
 
 def settings() -> dict:
-    with lock:
-        return {**DEFAULTS, **load_json(DATA / "settings.json", {})}
+    return {**DEFAULTS, **load_json(DATA / "settings.json", {})}
 
 
-def set_settings(**kw) -> dict:
+def set_settings(quiet=False, **kw) -> dict:
     with lock:
         s = {**settings(), **{k: v for k, v in kw.items() if k in DEFAULTS}}
-        save_json(DATA / "settings.json", s)
+        save_json(DATA / "settings.json", s, quiet)
         return s
 
 
@@ -105,8 +121,7 @@ def projects_dir() -> Path:
 
 # ── голоса ───────────────────────────────────────────────────────────────────
 def voices() -> list[dict]:
-    with lock:
-        return sorted(load_all(DATA / "voices"), key=lambda v: v["created"])
+    return sorted(load_all(DATA / "voices"), key=lambda v: v["created"])
 
 
 def voice(vid: str) -> dict:
@@ -177,21 +192,20 @@ def _pfile(pid: str) -> Path:
 
 
 def projects() -> list[dict]:
-    with lock:
-        return sorted(load_all(DATA / "projects"), key=lambda p: -p["updated"])
+    return sorted(load_all(DATA / "projects"), key=lambda p: -p["updated"])
 
 
 def project(pid: str) -> dict:
-    with lock:
-        p = load_json(_pfile(pid), None)
-        if not p:
-            raise Oops("Такого проекта нет", "", 404)
-        return p
+    p = load_json(_pfile(pid), None)
+    if not p:
+        raise Oops("Такого проекта нет", "", 404)
+    return p
 
 
 def save(p: dict, touch=True) -> dict:
     if touch:
         p["updated"] = time.time()
+    p["rev"] = p.get("rev", 0) + 1
     save_json(_pfile(p["id"]), p)
     return p
 
@@ -228,6 +242,23 @@ def add_project(name: str, folder: str = "") -> dict:
             raise Oops("Эта папка уже занята", f"В ней лежит проект «{same['name']}».")
         return save({"id": uuid.uuid4().hex[:8], "name": name, "folder": str(f), "voice": "", "gap": None, "para": None,
                      "text": "", "phrases": [], "full": None, "source": "", "created": time.time()})
+
+
+def settle():
+    """Папку программы перенесли или у диска сменилась буква: проекты, которые лежали внутри неё, ищем на новом месте."""
+    with lock:
+        was = settings()["root"]
+        if was == str(ROOT):
+            return
+        for p in projects() if was else []:
+            try:
+                f = ROOT / Path(p["folder"]).relative_to(was)
+            except ValueError:
+                continue  # папка ролика лежит отдельно, её никто не двигал
+            if f.is_dir():
+                p["folder"] = str(f)
+                save(p, touch=False)
+        set_settings(root=str(ROOT))
 
 
 def project_by(name: str = "", folder: str = "") -> dict | None:
@@ -267,49 +298,96 @@ def set_text(p: dict, parts: list[dict], voice_id: str):
                 continue
             ph = o or {"id": uuid.uuid4().hex[:8], "versions": [], "cur": 0}
             cur = current(ph)
-            fresh = op == "equal" and cur and cur["voice"] == voice_id and path_of(p, cur["file"]).exists()
+            fresh = cur and cur["text"] == n["text"] and cur["voice"] == voice_id and path_of(p, cur["file"]).exists()
             out.append({**ph, "text": n["text"], "para": n["para"], "todo": not fresh})
     p["phrases"] = out
     p["dropped"] = p.get("dropped", []) + [v for ph in lost for v in ph["versions"]]
 
 
+def all_versions(p: dict) -> list[dict]:
+    return [v for ph in p["phrases"] for v in ph["versions"]] + p.get("dropped", [])
+
+
+def place(p: dict, i: int) -> str:
+    return f"{PHRASES}/{i + 1:0{max(2, len(str(len(p['phrases']))))}d}.wav"
+
+
 def layout(p: dict):
-    """Раскладывает файлы: стоящие сейчас — «Фразы/01.wav», прежние — «Прошлые версии/01-1.wav». Чужие файлы не трогает."""
-    width = max(2, len(str(len(p["phrases"]))))
+    """Раскладывает файлы: стоящие сейчас — «Фразы/01.wav», прежние — «Прошлые версии/01-1.wav». Чужие файлы не трогает.
+
+    План переездов записан в описании до первого переименования: после сбоя раскладка доводится до конца, звук не теряется."""
+    if not Path(p["folder"]).is_dir():
+        raise Oops("Папка ролика недоступна", "Проверьте, что диск подключён, и повторите.", 409)
+    before = load_json(_pfile(p["id"]), p)
+    if p.get("moving"):
+        _finish(p)
     plan, taken = [], set()
 
     def want(v, rel):
+        if not path_of(p, v["file"]).is_file():  # файл удалили руками: его имя может понадобиться другой фразе
+            v["file"] = f"-/{uuid.uuid4().hex}"
+            return
         base, n = rel, 2
         while rel.lower() in taken:
             rel, n = f"{base[:-4]}-{n}.wav", n + 1
         taken.add(rel.lower())
         if v["file"] != rel:
-            plan.append((v, rel))
+            plan.append([v["file"], f"{PHRASES}/{uuid.uuid4().hex}.part", rel])
 
     for i, ph in enumerate(p["phrases"], 1):
         for v in ph["versions"]:
-            want(v, f"{PHRASES}/{i:0{width}d}.wav" if v["n"] == ph["cur"] else f"{OLD}/{i:0{width}d}-{v['n']}.wav")
+            want(v, place(p, i - 1) if v["n"] == ph["cur"] else f"{OLD}/{Path(place(p, i - 1)).stem}-{v['n']}.wav")
     for k, v in enumerate(p.get("dropped", []), 1):
         want(v, f"{OLD}/убрано-{k}.wav")
     if not plan:
         return
-    for v, _ in plan:  # сначала всё в сторону, иначе 01 и 02 при обмене затрут друг друга
-        src = path_of(p, v["file"])
-        if src.exists():
-            tmp = src.with_name(f"{uuid.uuid4().hex}.part")
-            _move(src, tmp)
-            v["file"] = str(tmp.relative_to(p["folder"])).replace("\\", "/")
-            v["_moved"] = True
+    p["moving"] = {"aside": False, "list": plan}  # сначала всё в сторону, иначе 01 и 02 при обмене затрут друг друга
     save(p, touch=False)
-    for v, rel in plan:
-        if v.pop("_moved", False):
-            dst = path_of(p, rel)
+    try:
+        _finish(p)
+    except (Oops, OSError):
+        if not p["moving"]["aside"]:  # файл занят: возвращаем всё как было
+            for src, tmp, _ in plan:
+                if path_of(p, tmp).exists():
+                    _move(path_of(p, tmp), path_of(p, src))
+            save(before, touch=False)
+        raise
+
+
+def _finish(p: dict):
+    m = p["moving"]
+    if not m["aside"]:
+        for src, tmp, _ in m["list"]:
+            if path_of(p, src).exists() and not path_of(p, tmp).exists():
+                path_of(p, tmp).parent.mkdir(parents=True, exist_ok=True)
+                _move(path_of(p, src), path_of(p, tmp))
+        names = {src: tmp for src, tmp, _ in m["list"]}
+        for v in all_versions(p):
+            v["file"] = names.get(v["file"], v["file"])
+        m["aside"] = True
+        save(p, touch=False)
+    for _, tmp, rel in m["list"]:
+        src, dst = path_of(p, tmp), path_of(p, rel)
+        if src.exists():
             dst.parent.mkdir(parents=True, exist_ok=True)
             if dst.exists():
                 keep_foreign(dst)
-            _move(path_of(p, v["file"]), dst)
-        v["file"] = rel
+            _move(src, dst)
+    names = {tmp: rel for _, tmp, rel in m["list"]}
+    for v in all_versions(p):
+        v["file"] = names.get(v["file"], v["file"])
+    del p["moving"]
     save(p, touch=False)
+
+
+def recover():
+    """После обрыва питания доводим начатые переезды."""
+    for p in projects():
+        if p.get("moving"):
+            try:
+                _finish(p)
+            except (Oops, OSError):
+                pass  # диск не подключён: довершит следующая раскладка
 
 
 def _move(a: Path, b: Path):
@@ -331,17 +409,31 @@ def keep_foreign(path: Path):
     _move(path, to)
 
 
+def made_of(p: dict) -> list:
+    """Из чего собран общий файл. Не совпало с тем, что записано при сборке, — файл устарел."""
+    return [[[ph["id"], ph["cur"], ph["para"]] for ph in p["phrases"]], p["gap"], p["para"]]
+
+
+def voiced(p: dict) -> bool:
+    return bool(p["phrases"]) and not any(ph.get("todo") for ph in p["phrases"])
+
+
+def done(p: dict) -> bool:
+    return voiced(p) and bool(p.get("full")) and p["full"].get("of") == made_of(p)
+
+
 def assemble(p: dict) -> bool:
     """Общий файл из стоящих сейчас фраз. False — озвучены ещё не все."""
     s = settings()
-    gap = s["gap"] if p["gap"] is None else p["gap"]
-    para = s["para"] if p["para"] is None else p["para"]
+    for k in ("gap", "para"):
+        if p[k] is None:
+            p[k] = s[k]
     parts = []
     for ph in p["phrases"]:
         v = current(ph)
         if not v or ph.get("todo") or not path_of(p, v["file"]).exists():
             return False
-        parts.append((audiokit.read(path_of(p, v["file"])), para if ph["para"] else gap))
+        parts.append((audiokit.read(path_of(p, v["file"])), p["para"] if ph["para"] else p["gap"]))
     if not parts:
         return False
     full = path_of(p, FULL)
@@ -352,7 +444,7 @@ def assemble(p: dict) -> bool:
         audiokit.write(full, a)
     except PermissionError as e:
         raise Oops("Файл занят другой программой", f"Закройте {FULL} в плеере или монтажке и повторите.", 409) from e
-    p["full"] = {"seconds": round(len(a) / audiokit.SR, 2), "at": now()}
+    p["full"] = {"seconds": round(len(a) / audiokit.SR, 2), "at": now(), "of": made_of(p)}
     note = path_of(p, TEXT)
     if note.exists() and not p.get("note"):
         keep_foreign(note)
@@ -385,16 +477,21 @@ def sizes(p: dict) -> dict:
 
 def drop_old(p: dict):
     with lock:
+        busy = []
+
+        def drop(v):
+            try:
+                path_of(p, v["file"]).unlink(missing_ok=True)
+                return True
+            except PermissionError:
+                busy.append(v["file"])
+                return False
         for ph in p["phrases"]:
-            for v in ph["versions"]:
-                if v["n"] != ph["cur"]:
-                    path_of(p, v["file"]).unlink(missing_ok=True)
-            ph["versions"] = [v for v in ph["versions"] if v["n"] == ph["cur"]]
-        for v in p.get("dropped", []):
-            path_of(p, v["file"]).unlink(missing_ok=True)
-        p["dropped"] = []
+            ph["versions"] = [v for v in ph["versions"] if v["n"] == ph["cur"] or not drop(v)]
+        p["dropped"] = [v for v in p.get("dropped", []) if not drop(v)]
         _rm_empty(path_of(p, OLD))
         save(p, touch=False)
+        return busy
 
 
 def _rm_empty(d: Path):
@@ -422,17 +519,29 @@ def move_project(pid: str, folder: str) -> dict:
     with lock:
         p = project(pid)
         to = check_folder(folder)
-        if os.path.normcase(str(to)) == os.path.normcase(p["folder"]):
+        old = Path(p["folder"])
+        if old.is_dir() and os.path.samefile(to, old):
             return p
         busy = project_by(folder=str(to))
         if busy:
             raise Oops("Эта папка уже занята", f"В ней лежит проект «{busy['name']}».")
-        old = Path(p["folder"])
-        pairs = [(f, to / f.relative_to(old)) for f in files_of(p) if f.exists()]
-        for _, dst in pairs:
+        if not old.is_dir():
+            ours = [v for ph in p["phrases"] if (v := current(ph))]
+            if ours and all(size(to / v["file"]) == v.get("bytes", -1) for v in ours):  # папку переименовали или перенесли сами
+                p["folder"] = str(to)
+                return save(p)
+            if files_of(p):
+                raise Oops("Прежняя папка недоступна", "Подключите диск, на котором она лежит, или укажите папку, куда вы перенесли эти файлы.", 409)
+        if p.get("moving"):
+            _finish(p)
+        pairs = []
+        for f in files_of(p):
+            dst = to / f.relative_to(old)
             if dst.exists():
                 keep_foreign(dst)
-            dst.parent.mkdir(parents=True, exist_ok=True)
+            if f.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                pairs.append((f, dst))
         for src, dst in pairs:
             shutil.copy2(src, dst)
         p["folder"] = str(to)

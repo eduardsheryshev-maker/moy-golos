@@ -4,9 +4,11 @@ import sys
 import time
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
+import razgon  # noqa: E402
 from worker_io import channel, serve  # noqa: E402
 
 send = channel()
+razgon.ahead("tts")
 import numpy as np  # noqa: E402
 
 import audiokit  # noqa: E402
@@ -23,6 +25,8 @@ def explain(e) -> str:
         return "memory"
     if "not compiled with cuda" in t or "no kernel image" in t or "nvidia" in t or "cuda" in t:
         return "no_gpu"
+    if isinstance(e, ImportError):
+        return "no_python"
     if "localentrynotfound" in t or "offline" in t or "couldn't connect" in t or "not a local folder" in t:
         return "no_model"
     if isinstance(e, OSError) and e.errno == 28:
@@ -37,10 +41,9 @@ def warm_disk():
         root = MODEL if os.path.isdir(MODEL) else snapshot_download(MODEL, local_files_only=True)
         for folder, _dirs, files in os.walk(root):
             for f in files:
-                if f.endswith(".safetensors"):
-                    with open(os.path.join(folder, f), "rb", buffering=0) as h:
-                        while h.read(16 << 20):
-                            pass
+                with open(os.path.join(folder, f), "rb", buffering=0) as h:
+                    while h.read(16 << 20):
+                        pass
     except Exception as e:  # noqa: BLE001 — это только ускорение, о настоящей ошибке скажет загрузка
         print("warm_disk", e, file=sys.stderr)
 
@@ -99,4 +102,4 @@ def speakers(m):
     return {"alike": round(float(min(v[i] @ v[j] for i in range(len(v)) for j in range(i))), 3)}
 
 
-serve({"load": load, "say": say, "speakers": speakers}, send, explain)
+serve({"load": load, "say": say, "speakers": speakers}, send, explain, lambda do: razgon.loaded() if do == "load" else razgon.remember("tts"))

@@ -10,7 +10,7 @@ const T = { q: "", open: new Set(), data: {}, sel: "", peaks: {} };
 async function load(id) { try { T.data[id] = await get("project/" + id); } catch { delete T.data[id]; T.open.delete(id); } }
 export const open = () => changed();
 export async function changed() {
-  await Promise.all(S.projects.filter(p => T.open.has(p.id) && T.data[p.id]?.updated !== p.updated).map(p => load(p.id)));
+  await Promise.all(S.projects.filter(p => T.open.has(p.id) && T.data[p.id]?.rev !== p.rev).map(p => load(p.id)));
   if (T.sel && !proj(T.sel.split("/")[0])) T.sel = "";
 }
 

@@ -623,6 +623,8 @@ def chats():
 
 @app.get("/{path:path}")
 def web(path: str):
+    if "\0" in path:
+        raise Oops("Такой страницы нет", "", 404)
     f = (WEB / (path or "index.html")).resolve()
     if path.startswith("api/") or not f.is_relative_to(WEB) or not f.is_file():
         raise Oops("Такой страницы нет", "", 404)

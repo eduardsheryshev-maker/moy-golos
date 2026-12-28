@@ -240,9 +240,11 @@ class App(unittest.TestCase):
         self.assertEqual(self.s("state", headers={"Host": "evil.example"})["code"], 403)
         self.assertEqual(self.s("stop", {}, headers={"Sec-Fetch-Site": "cross-site"})["code"], 403)
         self.assertEqual(self.s("state", headers={"Origin": self.s.url})["settings"]["theme"], "dark")
-        r = urllib.request.Request(self.s.url + "/..%2fapp%2fserver.py")
-        with self.assertRaises(urllib.error.HTTPError):
-            urllib.request.urlopen(r)
+        self.assertEqual(self.s("state", headers={"Origin": "null"})["code"], 403)
+        for path in ("..%2fapp%2fserver.py", "..%5capp%5cserver.py", "C:%5cWindows%5cwin.ini", "index.html%00.js", "docs", "openapi.json"):
+            with self.subTest(path), self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(self.s.url + "/" + path)
+            self.assertEqual(e.exception.code, 404)
 
     def cli(self, *a, text=""):
         r = subprocess.run([sys.executable, str(ROOT / "app" / "ozvuchit.py"), *a], input=text.encode(), capture_output=True, env=self.s.env, timeout=60)

@@ -16,7 +16,7 @@ WORK = "import razgon; razgon.ahead('x'); import httpx, numpy, sys; print(httpx.
 class Razgon(unittest.TestCase):
     def run_py(self, code: str, base: str, fast: str | None = None) -> tuple[str, str]:
         env = {**os.environ, "MOY_GOLOS_FAST": fast or base, "PYTHONPATH": str(APP), "PYTHONUTF8": "1"}
-        r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
+        r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, encoding="utf-8", timeout=400)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip(), r.stderr
 

@@ -32,8 +32,12 @@ $uv = Join-Path $run 'uv\uv.exe'
 if (-not (Test-Path -LiteralPath $uv)) {
   Say 'Скачиваю установщик Python'
   $zip = Join-Path $run 'uv.zip'
-  Run 'curl.exe' @('-L', '--fail', '--retry', '8', '--retry-delay', '3', '-C', '-', '--progress-bar', '-o', "$zip.part", 'https://github.com/astral-sh/uv/releases/download/0.11.18/uv-x86_64-pc-windows-msvc.zip') 'Не скачалось. Проверьте интернет и запустите установку ещё раз.'
+  Run 'curl.exe' @('--proto', '=https', '-L', '--fail', '--retry', '8', '--retry-delay', '3', '-C', '-', '--progress-bar', '-o', "$zip.part", 'https://github.com/astral-sh/uv/releases/download/0.11.18/uv-x86_64-pc-windows-msvc.zip') 'Не скачалось. Проверьте интернет и запустите установку ещё раз.'
   Move-Item -Force -LiteralPath "$zip.part" $zip
+  if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne 'BF8E0021336B7C77BD80A078B612125F385B08F541437EDAEA8C8CA9E574DB0D') {
+    Remove-Item -LiteralPath $zip
+    Stop-Install 'Скачанный файл повреждён. Запустите установку ещё раз.'
+  }
   $part = Join-Path $run 'uv.part'
   if (Test-Path -LiteralPath $part) { Remove-Item -Recurse -Force -LiteralPath $part }
   Expand-Archive -LiteralPath $zip $part -Force
@@ -50,7 +54,7 @@ if (-not $ok -or -not $whole) {
 }
 Say 'Ставлю программу озвучки, 3 ГБ'
 Remove-Item -LiteralPath $done -ErrorAction SilentlyContinue
-Run $uv @('pip', 'install', '--python', $py, '-r', (Join-Path $PSScriptRoot 'requirements.txt'), '--extra-index-url', 'https://download.pytorch.org/whl/cu124', '--index-strategy', 'unsafe-best-match') 'Программа озвучки не установилась. Проверьте интернет и место на диске и запустите установку ещё раз.'
+Run $uv @('pip', 'install', '--python', $py, '--no-deps', '--require-hashes', '-r', (Join-Path $PSScriptRoot 'requirements.txt'), '--extra-index-url', 'https://download.pytorch.org/whl/cu124', '--index-strategy', 'unsafe-best-match') 'Программа озвучки не установилась. Проверьте интернет и место на диске и запустите установку ещё раз.'
 Set-Content -LiteralPath $done -Value 'ok'
 Say 'Скачиваю модели'
 Run $py @((Join-Path $PSScriptRoot 'models.py')) 'Модели не скачались. Проверьте интернет и запустите установку ещё раз.'

@@ -58,4 +58,8 @@
 
 ## Из чего собрано
 
-Голос делает модель [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base) через библиотеку [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts). Проверяет его [Whisper](https://github.com/SYSTRAN/faster-whisper). Лицензии перечислены в файле `THIRD_PARTY.md`.
+Голос делает модель [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base) через библиотеку [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts). Проверяет его [Whisper](https://github.com/SYSTRAN/faster-whisper). Их лицензии перечислены в файле `THIRD_PARTY.md`.
+
+## Лицензия
+
+Программа лежит под лицензией MIT, поэтому ей можно пользоваться, менять её под себя и передавать дальше. Нужно только оставить в копии файл `LICENSE`.

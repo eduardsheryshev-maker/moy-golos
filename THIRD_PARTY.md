@@ -11,5 +11,5 @@
 | FastAPI | MIT | скачивается при установке |
 | Uvicorn | BSD 3-Clause | скачивается при установке |
 | uv | MIT или Apache 2.0 | скачивается при установке |
-| Шрифт Onest | SIL OFL 1.1 | лежит в `web/fonts` |
-| Значки Lucide | ISC | лежат в `web/icons.js` |
+| Шрифт Onest | SIL OFL 1.1 | лежит в `web/fonts`, текст лицензии там же |
+| Значки Lucide | ISC | лежат в `web/icons.js`, текст лицензии в `web/LUCIDE-LICENSE.txt` |
